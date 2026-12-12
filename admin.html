@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Orders — Admin</title><meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0}body{font:15px/1.5 system-ui,sans-serif;background:#f3ece3;color:#2a1a10;padding:18px}
+header{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:14px}
+h1{font-size:26px}input,select,button{font:inherit;padding:8px 12px;border-radius:10px;border:1.5px solid #2a1a10}
+button{background:#2a1a10;color:#f4e6d2;cursor:pointer}button.l{background:none;color:#2a1a10}
+#st{color:#7a6552;font-size:13px;margin-bottom:12px}
+.card{background:#fff;border-radius:16px;padding:16px;margin-bottom:12px;display:grid;gap:6px}
+.top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}.no{font-weight:700;font-size:18px}
+.items{background:#f8f2ea;border-radius:10px;padding:8px 12px}.act{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.new{border-left:6px solid #d9a15b}
+#slip{display:none}
+@media print{
+ @page{size:80mm auto;margin:0}
+ body{background:#fff;padding:0}#app{display:none}
+ #slip{display:block;width:72mm;margin:0 auto;padding:4mm 0;font:12px/1.35 "Courier New",monospace;color:#000}
+ #slip .r{display:flex;justify-content:space-between;gap:6px}#slip hr{border:0;border-top:1px dashed #000;margin:5px 0}
+ #slip h2{text-align:center;font-size:16px}#slip .c{text-align:center}
+}
+</style></head><body>
+<div id="app">
+<header><h1>Orders</h1><div style="display:flex;gap:8px;flex-wrap:wrap">
+<input id="pin" type="password" placeholder="Admin key" autocomplete="current-password">
+<button id="go">Load orders</button>
+<select id="flt" aria-label="Filter"><option value="">All</option><option>New</option><option>Preparing</option><option>Out for delivery</option><option>Delivered</option><option>Cancelled</option></select>
+<button class="l" id="csv">Download CSV</button></div></header>
+<div id="st" role="status"></div><div id="list"></div></div>
+<div id="slip"></div>
+<script>
+const SHEET_URL="";          // paste your Apps Script web app URL here
+const SHOP_NAME="Sip Theory Coffee",CUR="$";
+const ST=["New","Preparing","Out for delivery","Delivered","Cancelled"];
+const $=s=>document.querySelector(s),m=v=>CUR+Number(v||0).toFixed(2);
+let orders=[],known=new Set(),first=true;
+$("#pin").value=sessionStorage.getItem("k")||"";
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function beep(){try{const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.frequency.value=880;o.start();o.stop(a.currentTime+.25)}catch(e){}}
+async function load(){
+ if(!SHEET_URL){$("#st").textContent="Set SHEET_URL at the top of admin.html first.";return}
+ const k=$("#pin").value;sessionStorage.setItem("k",k);
+ try{const d=await(await fetch(SHEET_URL+"?action=list&key="+encodeURIComponent(k))).json();
+  if(!d.ok){$("#st").textContent="Wrong admin key.";return}
+  orders=d.orders.reverse();
+  const fresh=orders.filter(o=>!known.has(o.orderNo));if(!first&&fresh.length)beep();
+  orders.forEach(o=>known.add(o.orderNo));first=false;
+  $("#st").textContent=orders.length+" orders · updated "+new Date().toLocaleTimeString()+" · refreshes every 30s";draw()}
+ catch(e){$("#st").textContent="Could not load. Check the web app URL and deployment access."}}
+function draw(){const L=$("#list");L.textContent="";const f=$("#flt").value;
+ orders.filter(o=>!f||o.status===f).forEach(o=>{
+  const c=el("div","card"+(o.status==="New"?" new":""));
+  const t=el("div","top");t.append(el("span","no",o.orderNo+" · "+o.status),el("span","",new Date(o.time).toLocaleString()));
+  const it=el("div","items");(o.items||[]).forEach(x=>it.append(el("div","",x.q+" × "+x.n+" ("+x.o+") — "+m(x.u*x.q))));
+  const a=el("div","act"),s=el("select");s.setAttribute("aria-label","Status");ST.forEach(v=>{const p=el("option","",v);p.selected=v===o.status;s.append(p)});
+  s.onchange=async()=>{await fetch(SHEET_URL,{method:"POST",mode:"no-cors",body:JSON.stringify({action:"status",key:$("#pin").value,orderNo:o.orderNo,status:s.value})});setTimeout(load,1500)};
+  const b=el("button","","Print slip");b.onclick=()=>slip(o);a.append(s,b);
+  c.append(t,el("div","",o.name+" · "+o.phone),el("div","",o.address),it,el("div","","Payment: "+o.payment+(o.note?" · Note: "+o.note:"")),el("b","","Total "+m(o.total)),a);L.append(c)})}
+function row(a,b){const r=el("div","r");r.append(el("span","",a),el("span","",b));return r}
+function slip(o){const S=$("#slip");S.textContent="";
+ S.append(el("h2","",SHOP_NAME),el("div","c","Order "+o.orderNo),el("div","c",new Date(o.time).toLocaleString()),el("hr"));
+ (o.items||[]).forEach(x=>{S.append(row(x.q+" x "+x.n,m(x.u*x.q)),el("div","","  "+x.o))});
+ S.append(el("hr"),row("Delivery",m(o.delivery)),row("TOTAL",m(o.total)),row("Payment",o.payment),el("hr"),
+  el("div","",o.name),el("div","",o.phone),el("div","",o.address));
+ if(o.note)S.append(el("div","","Note: "+o.note));
+ S.append(el("hr"),el("div","c","Thank you!"));window.print()}
+$("#csv").onclick=()=>{const q=v=>'"'+String(v==null?"":v).replace(/"/g,'""')+'"';
+ const rows=[["Order","Time","Status","Name","Phone","Address","Payment","Note","Items","Delivery","Total"]].concat(orders.map(o=>[o.orderNo,o.time,o.status,o.name,o.phone,o.address,o.payment,o.note,(o.items||[]).map(x=>x.q+"x "+x.n+" ("+x.o+")").join("; "),o.delivery,o.total]));
+ const a=el("a");a.href=URL.createObjectURL(new Blob([rows.map(r=>r.map(q).join(",")).join("\n")],{type:"text/csv"}));a.download="orders.csv";a.click()};
+$("#go").onclick=load;$("#flt").onchange=draw;setInterval(()=>{if(sessionStorage.getItem("k"))load()},30000);
+if($("#pin").value)load();
+</script></body></html>
